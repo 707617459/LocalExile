@@ -316,7 +316,8 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     byte[]? afterMagic = ext.AfterMagicProperties is { Length: > 0 } am ? am : null;
                     // A Crucible tree rides in the same place: flag bit 7, right after the magic properties. One record
                     // fits there, so a mod's extension bytes win and the tree is left out rather than shifting the
-                    // trailing bytes the client reads next.
+                    // trailing bytes the client reads next. ItemModStats.AllMods still counts its nodes in that case,
+                    // so a mod that claims this slot should render the tree's stats itself; none in the tree does.
                     WeaponTree? tree = afterMagic is null ? WeaponTree : null;
                     // The client writes a real tree only for an identified, non-foreseeing item (0x1421e5fc8 tests
                     // Identified and !Foreseeing before 0x1424bd880); an unidentified one carries the record's balance

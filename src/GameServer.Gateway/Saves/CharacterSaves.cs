@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameServer.Core.Accounts;
@@ -811,10 +812,13 @@ public static class CharacterSaves
     static void Update(string character, Func<Save, Save> change) =>
         Saves.Atomically(() => Write(character, change(Load(character) ?? new Save([]))));
 
-    public static SavedItem ToSaved(Item i, ModCatalog? mods = null) => new(i.TypeHash, i.ItemLevel, i.Quality, i.Charges, i.StackSize,
+    /// <summary>The item as the save holds it. <paramref name="mods"/> is required rather than optional: a tree's nodes
+    /// are stored by mod Id, so a caller that leaves the catalog out would write placeholder names that no longer load,
+    /// which is a login failure on the next connection rather than a visible one now.</summary>
+    public static SavedItem ToSaved(Item i, ModCatalog mods) => new(i.TypeHash, i.ItemLevel, i.Quality, i.Charges, i.StackSize,
         i.Sockets.Count == 0 ? null : [.. i.Sockets.Select(s => new SavedSocket(s.Colour, s.Gem is null ? null : ToSaved(s.Gem, mods)))],
         i.Links is null ? null : [.. i.Links], i.GemExperience, i.Rarity, i.Identified,
-        [.. i.Mods.Select(m => new SavedMod(mods?.ByHash(m.Hash)?.Id ?? $"0x{m.Hash:x4}", m.Section, [.. m.Values]))],
+        [.. i.Mods.Select(m => new SavedMod(mods.ByHash(m.Hash)?.Id ?? $"0x{m.Hash:x4}", m.Section, [.. m.Values]))],
         i.NameWords.Count == 0 ? null : [.. i.NameWords], i.GemVariant, i.Corrupted, i.FracturedCount, i.Mirrored, i.GemFlags, i.Rarity == ItemRarity.Unique ? i.VisualIdentity : null,
         i.DefenceBaseRoll, i.Influences, i.Split, i.Synthesised, i.Foreseeing, i.ForeseeSeed, i.AlternateQualityType,
         i.OriginalItem is null ? null : ToSaved(i.OriginalItem, mods), i.Vestigial, i.HeistBlueprint)
@@ -828,19 +832,47 @@ public static class CharacterSaves
             WeaponTree = i.WeaponTree is null ? null : ToSaved(i.WeaponTree, mods) };
 
     /// <summary>A tree as the save holds it: one SavedMod per node, by Id so the tree survives a game-data refresh.</summary>
-    static SavedWeaponTree ToSaved(WeaponTree t, ModCatalog? mods) => new(t.BalanceRow, t.Progress, t.NodeMask,
+    static SavedWeaponTree ToSaved(WeaponTree t, ModCatalog mods) => new(t.BalanceRow, t.Progress, t.NodeMask,
         t.AllocatedMask, t.LeftMask, t.RightMask, [.. t.TierPicks],
-        [.. t.Nodes.Select(m => new SavedMod(mods?.ByHash(m.Hash)?.Id ?? $"0x{m.Hash:x4}", m.Section, [.. m.Values]))]);
+        [.. t.Nodes.Select(m => new SavedMod(mods.ByHash(m.Hash)?.Id ?? $"0x{m.Hash:x4}", m.Section, [.. m.Values]))]);
 
     /// <summary>The tree again. A node the game data no longer knows stops the login through
     /// <see cref="FromSaved(SavedMod, ModCatalog)"/>, so a stale save never loses its tree silently.</summary>
-    static WeaponTree FromSaved(SavedWeaponTree t, ModCatalog mods) => new()
+    /// <remarks>The record sends one node per set bit of <see cref="WeaponTree.NodeMask"/>, in slot order, and the client
+    /// reads exactly that many: a save whose mask and node list disagree (a hand edit, a write cut short) would
+    /// desynchronise the rest of the item stream, so the two are trimmed to the shorter. Links and the allocation are
+    /// masked down with it, and a tree left with no node at all then sends the closed record
+    /// (<see cref="WeaponTree.Write"/>), which draws nothing.</remarks>
+    static WeaponTree FromSaved(SavedWeaponTree t, ModCatalog mods)
     {
-        BalanceRow = t.BalanceRow, Progress = t.Progress, NodeMask = t.NodeMask, AllocatedMask = t.AllocatedMask,
-        LeftMask = t.LeftMask, RightMask = t.RightMask,
-        TierPicks = t.TierPicks is { Count: 5 } tiers ? [.. tiers] : [0xff, 0xff, 0xff, 0xff, 0xff],
-        Nodes = t.Nodes is null ? [] : [.. t.Nodes.Select(m => FromSaved(m, mods))],
-    };
+        List<ItemMod> nodes = t.Nodes is null ? [] : [.. t.Nodes.Select(m => FromSaved(m, mods))];
+        ushort mask = TrimToBits(t.NodeMask, nodes.Count);
+        int slots = BitOperations.PopCount((uint)mask);
+        if (nodes.Count > slots) nodes.RemoveRange(slots, nodes.Count - slots);
+        return new WeaponTree
+        {
+            BalanceRow = t.BalanceRow, Progress = t.Progress, NodeMask = mask,
+            AllocatedMask = (ushort)(t.AllocatedMask & mask),
+            LeftMask = (ushort)(t.LeftMask & mask), RightMask = (ushort)(t.RightMask & mask),
+            TierPicks = t.TierPicks is { Count: 5 } tiers ? [.. tiers] : [0xff, 0xff, 0xff, 0xff, 0xff],
+            Nodes = nodes,
+        };
+    }
+
+    /// <summary>The lowest <paramref name="bits"/> set bits of a slot mask: nodes are stored in slot order, so a mask
+    /// with more bits than the save holds nodes for keeps its first ones.</summary>
+    static ushort TrimToBits(ushort mask, int bits)
+    {
+        ushort trimmed = 0;
+        int kept = 0;
+        for (int slot = 0; slot < 16 && kept < bits; slot++)
+            if ((mask & (1 << slot)) != 0)
+            {
+                trimmed |= (ushort)(1 << slot);
+                kept++;
+            }
+        return trimmed;
+    }
 
     /// <summary>The item again, with its socketed gems and mods. A type, gem or mod the game data doesn't know throws
     /// <see cref="UnknownSavedItemException"/>: dropping it would lose it at the next save.</summary>

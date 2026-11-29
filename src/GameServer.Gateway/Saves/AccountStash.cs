@@ -232,7 +232,7 @@ public sealed partial class AccountStash
         lock (_lock)
         {
             var list = ReadTradeHistoryLocked();
-            list.Add(new SavedTradeSale(timestamp, currencyTypeHash, currencyAmount, sold, CharacterSaves.ToSaved(item, _mods)));
+            list.Add(new SavedTradeSale(timestamp, currencyTypeHash, currencyAmount, sold, CharacterSaves.ToSaved(item, _mods!)));
             if (list.Count > 200) list.RemoveRange(0, list.Count - 200);
             _moduleData[TradeHistoryModuleKey] = JsonSerializer.Serialize(list, Opts);
         }
@@ -355,7 +355,7 @@ public sealed partial class AccountStash
                 [.. _leagueQuestFlags]) { Unknown = _unknown };
             var write = _itemsInHeader ? Enumerable.Range(0, _tabs.Count) : changedTabs.Distinct();
             tabs = [.. write.Select(i => (i,
-                _tabs[i].Items.Select(it => new CharacterSaves.SavedPlacement(it.Id, it.X, it.Y, CharacterSaves.ToSaved(it.Item, _mods))).ToList()))];
+                _tabs[i].Items.Select(it => new CharacterSaves.SavedPlacement(it.Id, it.X, it.Y, CharacterSaves.ToSaved(it.Item, _mods!))).ToList()))];
             _itemsInHeader = false;   // a rollback drops this whole copy
         }
         Saves.PutStash(_account, header);

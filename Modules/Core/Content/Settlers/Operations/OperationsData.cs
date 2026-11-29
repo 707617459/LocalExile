@@ -304,7 +304,7 @@ public static class OperationsData
     static readonly JsonSerializerOptions ItemJsonOptions = new();
 
     public static string SerializeItem(Item item, ModCatalog? mods) =>
-        JsonSerializer.Serialize(CharacterSaves.ToSaved(item, mods), ItemJsonOptions);
+        JsonSerializer.Serialize(CharacterSaves.ToSaved(item, mods!), ItemJsonOptions);
 
     public static Item? DeserializeItem(string json, ItemCatalog catalog)
     {

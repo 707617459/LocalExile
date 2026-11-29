@@ -181,8 +181,8 @@ public sealed partial class PlayerInventories
             {
                 _unsaved = false;   // this copy has it (a rollback drops the whole object)
                 saved = _items.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key,
-                    kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods))).ToList());
-                weapon = _startWeapon is null ? null : CharacterSaves.ToSaved(_startWeapon, _mods);
+                    kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods!))).ToList());
+                weapon = _startWeapon is null ? null : CharacterSaves.ToSaved(_startWeapon, _mods!);
             }
             CharacterSaves.SetInventories(owner, saved, weapon);
         });
@@ -1719,7 +1719,7 @@ public sealed partial class PlayerInventories
             inv._startWeapon = item;
         }
         if (Gem("StartSkillGem") is { Supported: true } skill && Gem("StartSupportGem") is { Supported: true } support)
-            inv.newTutorial = new(CharacterSaves.ToSaved(ItemCatalog.Create(skill)), CharacterSaves.ToSaved(ItemCatalog.Create(support)), Id: Guid.NewGuid().ToString("N"));
+            inv.newTutorial = new(CharacterSaves.ToSaved(ItemCatalog.Create(skill), catalog.Mods), CharacterSaves.ToSaved(ItemCatalog.Create(support), catalog.Mods), Id: Guid.NewGuid().ToString("N"));
         // Keys 1 and 2: life; key 5: mana, as players set the bar up.
         Put(Flask, 0, 0, catalog.Find("Metadata/Items/Flasks/FlaskLife1"));
         Put(Flask, 1, 0, catalog.Find("Metadata/Items/Flasks/FlaskLife1"));

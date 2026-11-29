@@ -98,4 +98,55 @@ public class CrucibleWeaponTreeTests : IDisposable
         // A node list that does not match the mask would make the client read the wrong number of mods, so it throws.
         Assert.Throws<InvalidOperationException>(() => (tree with { NodeMask = 3 }).Write(new BlobWriter()));
     }
+
+    [Fact]
+    public void A_saved_tree_whose_mask_names_more_slots_than_it_has_nodes_is_trimmed_to_them()
+    {
+        var (item, _) = WithTree();
+        var saved = CharacterSaves.ToSaved(item, Program.Items.Mods);
+
+        // A hand edit, or a write cut short: the mask claims three slots but one node was actually stored. Letting
+        // that reach Write would throw mid-item-stream, after the flags and magic properties were already sent.
+        var damaged = saved with
+        {
+            WeaponTree = saved.WeaponTree! with
+            {
+                NodeMask = 0b1110, AllocatedMask = 0b1110, LeftMask = 0b1110, RightMask = 0b1010,
+            },
+        };
+        var got = Assert.IsType<WeaponTree>(CharacterSaves.FromSaved(damaged, Program.Items).WeaponTree);
+
+        // Only the lowest set bit survives, holding the one node; allocation and links are masked down with it.
+        Assert.Equal(0b0010, got.NodeMask);
+        Assert.Equal(0b0010, got.AllocatedMask);
+        Assert.Equal(0b0010, got.LeftMask);
+        Assert.Equal(0b0010, got.RightMask);
+        Assert.Single(got.Nodes);
+        var w = new BlobWriter();
+        got.Write(w);
+        Assert.Equal(1, w.ToArray()[8]);
+    }
+
+    [Fact]
+    public void A_tree_with_no_nodes_sends_the_closed_record_instead_of_an_empty_panel()
+    {
+        var (item, tree) = WithTree();
+
+        // A mask of zero means no node to draw: opening a tree with empty bitsets would give the client a panel
+        // with nothing in it, so it takes the same flag-0 form as an unidentified tree.
+        var w = new BlobWriter();
+        (tree with { NodeMask = 0, Nodes = [] }).Write(w);
+        var closed = w.ToArray();
+        Assert.Equal(9, closed.Length);
+        Assert.Equal(0, closed[8]);
+
+        // The same thing comes out of a damaged save trimmed down to no node at all.
+        var saved = CharacterSaves.ToSaved(item, Program.Items.Mods);
+        var damaged = saved with { WeaponTree = saved.WeaponTree! with { NodeMask = 0b1000, Nodes = [] } };
+        var got = Assert.IsType<WeaponTree>(CharacterSaves.FromSaved(damaged, Program.Items).WeaponTree);
+        Assert.Equal(0, got.NodeMask);
+        var w2 = new BlobWriter();
+        got.Write(w2);
+        Assert.Equal(9, w2.ToArray().Length);
+    }
 }

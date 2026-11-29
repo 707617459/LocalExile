@@ -87,12 +87,13 @@ public sealed record WeaponTree
     }
 
     /// <summary>Write the record. <paramref name="revealed"/> false is the client's form for an unidentified or
-    /// foreseeing item: the balance row and progress, the flag as 0, and nothing after it.</summary>
+    /// foreseeing item: the balance row and progress, the flag as 0, and nothing after it. A tree with no node at all
+    /// takes the same form: a flag of 1 with empty bitsets would open a tree the client has nothing to draw in.</summary>
     /// <exception cref="InvalidOperationException"><see cref="Nodes"/> does not have one entry per set bit of
     /// <see cref="NodeMask"/>, which would make the client read the wrong number of mods.</exception>
     public void Write(BlobWriter w, bool revealed = true)
     {
-        if (!revealed)
+        if (!revealed || NodeMask == 0)
         {
             w.U32(BalanceRow).U32(Progress).U8(0);
             return;
